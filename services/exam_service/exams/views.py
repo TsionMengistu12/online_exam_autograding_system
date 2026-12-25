@@ -1,6 +1,8 @@
 import requests
+import hmac
 
 from django.conf import settings
+from rest_framework.permissions import AllowAny
 from django.utils import timezone
 
 from rest_framework import status
@@ -350,3 +352,57 @@ class UpcomingExamsView(APIView):
         serializer = ExamSerializer(exams, many=True, context={"request": request})
 
         return Response(serializer.data)
+
+
+class InternalExamGradingView(APIView):
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, exam_id):
+
+        supplied_key = request.headers.get("X-Internal-Service-Key", "")
+
+        expected_key = settings.INTERNAL_SERVICE_KEY
+
+        if not expected_key or not hmac.compare_digest(supplied_key, expected_key):
+            return Response(
+                {"detail": "Invalid internal service credentials."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        try:
+            exam = Exam.objects.get(id=exam_id)
+        except Exam.DoesNotExist:
+            return Response(
+                {"detail": "Exam not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        if exam.status not in ["ACTIVE", "COMPLETED"]:
+            return Response(
+                {"detail": "This exam is not available for grading."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        questions = ExamQuestion.objects.filter(exam=exam)
+
+        return Response(
+            {
+                "id": str(exam.id),
+                "title": exam.title,
+                "total_marks": exam.total_marks,
+                "pass_percentage": exam.pass_percentage,
+                "questions": [
+                    {
+                        "id": str(question.id),
+                        "question_text": question.question_text,
+                        "question_type": question.question_type,
+                        "marks": question.marks,
+                        "options_snapshot": question.options_snapshot,
+                        "answer_key_snapshot": question.answer_key_snapshot,
+                        "position": question.position,
+                    }
+                    for question in questions
+                ],
+            }
+        )

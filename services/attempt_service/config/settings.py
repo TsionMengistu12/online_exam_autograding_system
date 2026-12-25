@@ -53,6 +53,12 @@ REST_FRAMEWORK = {
     ],
 }
 
+INTERNAL_SERVICE_KEY = os.environ.get("INTERNAL_SERVICE_KEY", "")
+
+GRADING_SERVICE_URL = os.environ.get(
+    "GRADING_SERVICE_URL", "http://grading-service:8005"
+)
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "SIGNING_KEY": SECRET_KEY,

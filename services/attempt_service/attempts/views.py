@@ -30,7 +30,7 @@ def fetch_exam(exam_id, request):
     """
     try:
         response = requests.get(
-            f"{EXAM_SERVICE_URL}{exam_id}/",
+            f"{settings.EXAM_SERVICE_URL}/api/exams/internal/exams/{exam_id}/grading/",
             headers={"Authorization": request.headers.get("Authorization", "")},
             timeout=10,
         )
@@ -297,18 +297,56 @@ class SubmitAttemptView(APIView):
 
         attempt = expire_attempt_if_needed(attempt)
 
-        if attempt.status != Attempt.Status.IN_PROGRESS:
+        if attempt.status == Attempt.Status.IN_PROGRESS:
+            attempt.status = Attempt.Status.SUBMITTED
+            attempt.submitted_at = timezone.now()
+
+            attempt.save(update_fields=["status", "submitted_at"])
+
+        elif attempt.status not in [Attempt.Status.SUBMITTED, Attempt.Status.TIMED_OUT]:
             return Response(
-                {"detail": "This attempt has already ended.", "status": attempt.status},
+                {"detail": "This attempt cannot be submitted."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        attempt.status = Attempt.Status.SUBMITTED
-        attempt.submitted_at = timezone.now()
+        answers = [
+            {
+                "exam_question_id": str(answer.exam_question_id),
+                "selected_option_ids": answer.selected_option_ids,
+            }
+            for answer in attempt.answers.all()
+        ]
 
-        attempt.save(update_fields=["status", "submitted_at"])
+        try:
+            grading_response = requests.post(
+                f"{settings.GRADING_SERVICE_URL}/api/grading/process/",
+                headers={"X-Internal-Service-Key": settings.INTERNAL_SERVICE_KEY},
+                json={
+                    "attempt_id": str(attempt.id),
+                    "exam_id": str(attempt.exam_id),
+                    "student_id": str(attempt.student_id),
+                    "answers": answers,
+                },
+                timeout=15,
+            )
 
-        return Response(AttemptSerializer(attempt).data, status=status.HTTP_200_OK)
+            grading_response.raise_for_status()
+
+            grading_result = grading_response.json()
+
+        except requests.RequestException:
+            return Response(
+                {
+                    "detail": "Your attempt was submitted, but grading is temporarily unavailable. You can retry submission to trigger grading again.",
+                    "attempt": AttemptSerializer(attempt).data,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response(
+            {"attempt": AttemptSerializer(attempt).data, "result": grading_result},
+            status=status.HTTP_200_OK,
+        )
 
 
 class MyAttemptsView(APIView):
