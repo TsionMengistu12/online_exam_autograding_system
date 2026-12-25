@@ -63,7 +63,7 @@ services:
 
     environment:
       DEBUG: "True"
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-development-secret-change-me}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
       ALLOWED_HOSTS: localhost,127.0.0.1,auth-service
 
       DB_NAME: auth_db
@@ -83,6 +83,61 @@ services:
       sh -c "python manage.py migrate &&
              gunicorn config.wsgi:application --bind 0.0.0.0:8001"
 
+  question-service:
+      build:
+        context: ../services/question_service
+        dockerfile: Dockerfile
+
+      container_name: online_exam_question
+      restart: unless-stopped
+
+      environment:
+        DEBUG: "True"
+        DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+        ALLOWED_HOSTS: localhost,127.0.0.1,question-service
+        DB_NAME: question_db
+        DB_USER: ${POSTGRES_USER}
+        DB_PASSWORD: ${POSTGRES_PASSWORD}
+        DB_HOST: postgres
+        DB_PORT: 5432
+
+      ports:
+        - "8002:8002"
+
+      volumes:
+        - ../services/question_service:/app
+
+      depends_on:
+        postgres:
+          condition: service_healthy
+
+      command: >
+        sh -c "python manage.py migrate &&
+              gunicorn config.wsgi:application --bind 0.0.0.0:8002"
+
+  exam-service:
+      build:
+        context: ../services/exam_service
+        dockerfile: Dockerfile
+      container_name: online_exam_exam
+      restart: unless-stopped
+      command: >
+        sh -c "python manage.py migrate &&
+              gunicorn config.wsgi:application --bind 0.0.0.0:8003"
+      ports:
+        - "8003:8003"
+      environment:
+        DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+        DB_NAME: exam_db
+        DB_USER: ${POSTGRES_USER}
+        DB_PASSWORD: ${POSTGRES_PASSWORD}
+        DB_HOST: postgres
+        DB_PORT: 5432
+      volumes:
+        - ../services/exam_service:/app
+      depends_on:
+        - postgres
+        - question-service
 
 volumes:
   postgres_data:
