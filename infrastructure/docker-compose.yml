@@ -190,7 +190,56 @@ services:
       depends_on:
         - postgres
         - exam-service       
-  
+  notification-service:
+    build:
+      context: ../services/notification_service
+      dockerfile: Dockerfile
+    container_name: online_exam_notification
+    restart: unless-stopped
+    command: >
+      sh -c "python manage.py migrate &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8006"
+    ports:
+      - "8006:8006"
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DB_NAME: notification_db
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    volumes:
+      - ../services/notification_service:/app
+    depends_on:
+      - postgres
+      - rabbitmq
+
+  notification-worker:
+    build:
+      context: ../services/notification_service
+      dockerfile: Dockerfile
+    container_name: online_exam_notification_worker
+    restart: unless-stopped
+    command: python manage.py consume_events
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DB_NAME: notification_db
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    volumes:
+      - ../services/notification_service:/app
+    depends_on:
+      - postgres
+      - rabbitmq
+      - notification-service
 volumes:
   postgres_data:
   rabbitmq_data:
