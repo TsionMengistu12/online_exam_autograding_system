@@ -138,7 +138,31 @@ services:
       depends_on:
         - postgres
         - question-service
+  attempt-service:
+    build:
+      context: ../services/attempt_service
+      dockerfile: Dockerfile
+    container_name: online_exam_attempt
+    restart: unless-stopped
+    command: >
+      sh -c "python manage.py migrate &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8004"
+    ports:
+      - "8004:8004"
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DB_NAME: attempt_db
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: 5432
+    volumes:
+      - ../services/attempt_service:/app
+    depends_on:
+      - postgres
+      - exam-service
 
+  
 volumes:
   postgres_data:
   rabbitmq_data:
