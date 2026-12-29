@@ -1,5 +1,6 @@
 import hmac
 import requests
+import logging
 
 from django.conf import settings
 from django.db import transaction
@@ -10,8 +11,12 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
+from .events import publish_grade_notification
+
 from .models import Result, QuestionGrade
 from .serializers import ResultSerializer
+
+logger = logging.getLogger(__name__)
 
 
 def is_internal_request(request):
@@ -19,6 +24,22 @@ def is_internal_request(request):
     expected_key = settings.INTERNAL_SERVICE_KEY
 
     return bool(expected_key) and hmac.compare_digest(supplied_key, expected_key)
+
+
+def publish_notification_safely(result_id):
+    """
+    Notification failures must never undo a successful grade.
+    A later retry can publish the same deterministic event again.
+    """
+    try:
+        result = Result.objects.get(id=result_id)
+        publish_grade_notification(result)
+
+    except Exception:
+        logger.exception(
+            "Could not publish notification for result %s",
+            result_id,
+        )
 
 
 def calculate_question_grade(question, submitted_answer):
@@ -52,7 +73,7 @@ def get_private_exam(exam_id):
     This endpoint must be protected by the internal service key.
     """
     response = requests.get(
-        f"{settings.EXAM_SERVICE_URL}/internal/exams/{exam_id}/grading/",
+        f"{settings.EXAM_SERVICE_URL}/api/exams/internal/exams/{exam_id}/grading/",
         headers={"X-Internal-Service-Key": settings.INTERNAL_SERVICE_KEY},
         timeout=10,
     )
@@ -97,11 +118,16 @@ class GradeAttemptView(APIView):
 
         existing_result = Result.objects.filter(attempt_id=attempt_id).first()
 
-        # Makes repeated submission notifications idempotent.
         if existing_result:
+            # Retry publishing if an earlier RabbitMQ attempt failed.
+            publish_notification_safely(existing_result.id)
+
             return Response(
-                ResultSerializer(existing_result).data, status=status.HTTP_200_OK
+                ResultSerializer(existing_result).data,
+                status=status.HTTP_200_OK,
             )
+
+        transaction.on_commit(lambda: publish_notification_safely(result.id))
 
         try:
             exam = get_private_exam(exam_id)

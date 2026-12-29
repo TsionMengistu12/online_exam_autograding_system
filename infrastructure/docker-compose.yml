@@ -185,6 +185,9 @@ services:
         DB_PASSWORD: ${POSTGRES_PASSWORD}
         DB_HOST: postgres
         DB_PORT: 5432
+        RABBITMQ_HOST: rabbitmq
+        RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+        RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
       volumes:
         - ../services/grading_service:/app
       depends_on:
@@ -240,6 +243,32 @@ services:
       - postgres
       - rabbitmq
       - notification-service
+
+  reporting-service:
+    build:
+      context: ../services/reporting_service
+      dockerfile: Dockerfile
+    container_name: online_exam_reporting
+    restart: unless-stopped
+    command: >
+      sh -c "python manage.py migrate &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8007"
+    ports:
+      - "8007:8007"
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+      GRADING_SERVICE_URL: http://grading-service:8005
+      DB_NAME: reporting_db
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: 5432
+    volumes:
+      - ../services/reporting_service:/app
+    depends_on:
+      - postgres
+      - grading-service
 volumes:
   postgres_data:
   rabbitmq_data:

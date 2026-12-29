@@ -1,6 +1,20 @@
 import os
 from datetime import timedelta
 
+RABBITMQ_HOST = os.environ.get("RABBITMQ_HOST", "rabbitmq")
+
+RABBITMQ_USER = os.environ.get(
+    "RABBITMQ_DEFAULT_USER",
+    "exam_app",
+)
+
+RABBITMQ_PASSWORD = os.environ.get(
+    "RABBITMQ_DEFAULT_PASS",
+    "",
+)
+
+RABBITMQ_EXCHANGE = "exam.events"
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-grading-secret")
