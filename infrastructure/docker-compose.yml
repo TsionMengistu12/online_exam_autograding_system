@@ -191,8 +191,10 @@ services:
       volumes:
         - ../services/grading_service:/app
       depends_on:
-        - postgres
-        - exam-service       
+        postgres:
+          condition: service_healthy
+        exam-service:
+          condition: service_started
   notification-service:
     build:
       context: ../services/notification_service
@@ -217,8 +219,10 @@ services:
     volumes:
       - ../services/notification_service:/app
     depends_on:
-      - postgres
-      - rabbitmq
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   notification-worker:
     build:
@@ -240,9 +244,12 @@ services:
     volumes:
       - ../services/notification_service:/app
     depends_on:
-      - postgres
-      - rabbitmq
-      - notification-service
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      notification-service:
+        condition: service_started
 
   reporting-service:
     build:
@@ -267,8 +274,10 @@ services:
     volumes:
       - ../services/reporting_service:/app
     depends_on:
-      - postgres
-      - grading-service
+      postgres:
+        condition: service_healthy
+      grading-service:
+        condition: service_started
 volumes:
   postgres_data:
   rabbitmq_data:
