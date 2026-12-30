@@ -15,23 +15,20 @@ from .models import Attempt, AttemptAnswer
 from .serializers import AttemptSerializer
 from .permissions import IsStudent
 
-EXAM_SERVICE_URL = "http://exam-service:8003/api/exams/"
-
-
 def get_student_id(request):
     return request.user.id
 
 
 def fetch_exam(exam_id, request):
     """
-    Retrieve published exam information from the Exam Service.
-    The student's JWT is forwarded so the Exam Service can
-    enforce its own access rules.
+    Retrieve the private exam snapshot using service authentication.
+    The Exam Service also checks the student's assignment.
     """
     try:
         response = requests.get(
             f"{settings.EXAM_SERVICE_URL}/api/exams/internal/exams/{exam_id}/grading/",
-            headers={"Authorization": request.headers.get("Authorization", "")},
+            params={"student_id": str(get_student_id(request))},
+            headers={"X-Internal-Service-Key": settings.INTERNAL_SERVICE_KEY},
             timeout=10,
         )
 
@@ -42,6 +39,16 @@ def fetch_exam(exam_id, request):
 
     except requests.RequestException:
         return None, None
+
+
+def student_safe_exam(exam):
+    """Remove grading-only fields before an exam snapshot reaches a student."""
+    safe_exam = {key: value for key, value in exam.items() if key != "questions"}
+    safe_exam["questions"] = [
+        {key: value for key, value in question.items() if key != "answer_key_snapshot"}
+        for question in exam.get("questions", [])
+    ]
+    return safe_exam
 
 
 def expire_attempt_if_needed(attempt):
@@ -130,7 +137,11 @@ class StartAttemptView(APIView):
 
                 if existing.status == Attempt.Status.IN_PROGRESS:
                     return Response(
-                        AttemptSerializer(existing).data, status=status.HTTP_200_OK
+                        {
+                            "attempt": AttemptSerializer(existing).data,
+                            "exam": student_safe_exam(exam),
+                        },
+                        status=status.HTTP_200_OK,
                     )
 
             previous_attempts = Attempt.objects.filter(
@@ -157,7 +168,13 @@ class StartAttemptView(APIView):
                 expires_at=expires_at,
             )
 
-        return Response(AttemptSerializer(attempt).data, status=status.HTTP_201_CREATED)
+        return Response(
+            {
+                "attempt": AttemptSerializer(attempt).data,
+                "exam": student_safe_exam(exam),
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class AttemptDetailView(APIView):
@@ -185,7 +202,12 @@ class AttemptDetailView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        return Response({"attempt": AttemptSerializer(attempt).data, "exam": exam})
+        return Response(
+            {
+                "attempt": AttemptSerializer(attempt).data,
+                "exam": student_safe_exam(exam),
+            }
+        )
 
 
 class SaveAnswerView(APIView):

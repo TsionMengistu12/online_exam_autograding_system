@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+import uuid
 
 import pika
 
@@ -47,7 +48,7 @@ class Command(BaseCommand):
                 channel.queue_bind(
                     exchange=settings.RABBITMQ_EXCHANGE,
                     queue=settings.RABBITMQ_QUEUE,
-                    routing_key="result.graded",
+                    routing_key="result.generated",
                 )
 
                 channel.queue_bind(
@@ -55,33 +56,57 @@ class Command(BaseCommand):
                     queue=settings.RABBITMQ_QUEUE,
                     routing_key="exam.published",
                 )
+                channel.queue_bind(
+                    exchange=settings.RABBITMQ_EXCHANGE,
+                    queue=settings.RABBITMQ_QUEUE,
+                    routing_key="exam.cancelled",
+                )
 
                 channel.basic_qos(prefetch_count=1)
 
                 def process_event(ch, method, properties, body):
                     try:
                         event = json.loads(body.decode("utf-8"))
+                        event_id = uuid.UUID(event["event_id"])
+                        event_type = event["event_type"]
+                        data = event["data"]
 
-                        required_fields = [
-                            "recipient_id",
-                            "title",
-                            "message",
-                            "notification_type",
-                        ]
-
-                        for field in required_fields:
-                            if not event.get(field):
-                                raise ValueError(f"Missing required field: {field}")
+                        if event_type in ["EXAM_PUBLISHED", "EXAM_CANCELLED"]:
+                            recipients = data.get("assigned_student_ids", [])
+                            if event_type == "EXAM_PUBLISHED":
+                                title = "Exam published"
+                                message = f"{data['title']} is available."
+                                notification_type = "EXAM_PUBLISHED"
+                            else:
+                                title = "Exam cancelled"
+                                message = f"{data['title']} has been cancelled."
+                                notification_type = "EXAM_CANCELLED"
+                            related_object_id = data["exam_id"]
+                        elif event_type == "RESULT_GENERATED":
+                            recipients = [data["student_id"]]
+                            title = "Exam result available"
+                            message = (
+                                f"Your exam result is available. You scored "
+                                f"{data['percentage']}% and "
+                                f"{'passed' if data['passed'] else 'did not pass'}."
+                            )
+                            notification_type = "EXAM_GRADED"
+                            related_object_id = data["exam_id"]
+                        else:
+                            raise ValueError(f"Unsupported event type: {event_type}")
 
                         close_old_connections()
-
-                        Notification.objects.create(
-                            recipient_id=event["recipient_id"],
-                            title=event["title"],
-                            message=event["message"],
-                            notification_type=event["notification_type"],
-                            related_object_id=event.get("related_object_id"),
-                        )
+                        for recipient_id in recipients:
+                            Notification.objects.get_or_create(
+                                event_id=event_id,
+                                recipient_id=recipient_id,
+                                defaults={
+                                    "title": title,
+                                    "message": message,
+                                    "notification_type": notification_type,
+                                    "related_object_id": related_object_id,
+                                },
+                            )
 
                         ch.basic_ack(delivery_tag=method.delivery_tag)
 

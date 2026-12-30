@@ -7,16 +7,16 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-exam-secret")
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = [
-    "localhost",
-    "127.0.0.1",
-    "exam-service",
-]
+ALLOWED_HOSTS = os.environ.get(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1,exam-service"
+).split(",")
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "exams",
 ]
 
@@ -27,7 +27,12 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-TEMPLATES = []
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates",
+    "DIRS": [],
+    "APP_DIRS": True,
+    "OPTIONS": {"context_processors": []},
+}]
 
 WSGI_APPLICATION = "config.wsgi.application"
 
@@ -56,4 +61,25 @@ REST_FRAMEWORK = {
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "SIGNING_KEY": SECRET_KEY,
+}
+
+INTERNAL_SERVICE_KEY = os.environ.get("INTERNAL_SERVICE_KEY", "")
+RABBITMQ_HOST = os.environ.get("RABBITMQ_HOST", "rabbitmq")
+RABBITMQ_USER = os.environ.get("RABBITMQ_DEFAULT_USER", "exam_app")
+RABBITMQ_PASSWORD = os.environ.get("RABBITMQ_DEFAULT_PASS", "")
+RABBITMQ_EXCHANGE = os.environ.get("RABBITMQ_EXCHANGE", "exam.events")
+RABBITMQ_NOTIFICATION_QUEUE = os.environ.get(
+    "RABBITMQ_NOTIFICATION_QUEUE", "notification.events"
+)
+AUTH_SERVICE_URL = os.environ.get("AUTH_SERVICE_URL", "http://auth-service:8001")
+
+REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "config.schema.ServiceAutoSchema"
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Exam Service API",
+    "DESCRIPTION": "Exam lifecycle, question snapshots, and student assignments.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
 }

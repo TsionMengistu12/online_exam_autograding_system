@@ -1,7 +1,13 @@
 import requests
 import hmac
+import json
+import logging
+import uuid
+
+import pika
 
 from django.conf import settings
+from django.db import transaction
 from rest_framework.permissions import AllowAny
 from django.utils import timezone
 
@@ -10,11 +16,73 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from .models import Exam, ExamQuestion
-from .serializers import ExamSerializer
+from .models import Exam, ExamQuestion, ExamAssignment
+from .serializers import ExamSerializer, ExamAssignmentSerializer
 from .permissions import IsInstructorOrAdmin, IsStudent
 
 QUESTION_SERVICE_URL = "http://question-service:8002/api/questions/"
+logger = logging.getLogger(__name__)
+
+
+def publish_exam_event(exam, event_type, routing_key):
+    """Publish a durable exam lifecycle event with a stable ID for retries."""
+    student_ids = list(
+        str(value)
+        for value in ExamAssignment.objects.filter(exam=exam).values_list(
+            "student_id", flat=True
+        )
+    )
+    event_id = uuid.uuid5(uuid.NAMESPACE_URL, f"{event_type}:{exam.id}")
+    event = {
+        "event_id": str(event_id),
+        "event_type": event_type,
+        "timestamp": timezone.now().isoformat(),
+        "data": {
+            "exam_id": str(exam.id),
+            "instructor_id": str(exam.instructor_id),
+            "title": exam.title,
+            "assigned_student_ids": student_ids,
+        },
+    }
+
+    credentials = pika.PlainCredentials(settings.RABBITMQ_USER, settings.RABBITMQ_PASSWORD)
+    parameters = pika.ConnectionParameters(
+        host=settings.RABBITMQ_HOST,
+        credentials=credentials,
+        heartbeat=600,
+        blocked_connection_timeout=30,
+    )
+    connection = pika.BlockingConnection(parameters)
+    try:
+        channel = connection.channel()
+        channel.exchange_declare(
+            exchange=settings.RABBITMQ_EXCHANGE,
+            exchange_type="topic",
+            durable=True,
+        )
+        channel.queue_declare(
+            queue=settings.RABBITMQ_NOTIFICATION_QUEUE,
+            durable=True,
+        )
+        channel.queue_bind(
+            exchange=settings.RABBITMQ_EXCHANGE,
+            queue=settings.RABBITMQ_NOTIFICATION_QUEUE,
+            routing_key=routing_key,
+        )
+        channel.basic_publish(
+            exchange=settings.RABBITMQ_EXCHANGE,
+            routing_key=routing_key,
+            body=json.dumps(event),
+            properties=pika.BasicProperties(
+                delivery_mode=2,
+                content_type="application/json",
+                message_id=str(event_id),
+            ),
+            mandatory=True,
+        )
+    finally:
+        if connection.is_open:
+            connection.close()
 
 
 def get_user_id(request):
@@ -40,7 +108,13 @@ class ExamListCreateView(APIView):
             if role == "INSTRUCTOR":
                 exams = exams.filter(instructor_id=get_user_id(request))
         else:
-            exams = Exam.objects.filter(status__in=["SCHEDULED", "ACTIVE", "COMPLETED"])
+            assigned_exam_ids = ExamAssignment.objects.filter(
+                student_id=get_user_id(request)
+            ).values_list("exam_id", flat=True)
+            exams = Exam.objects.filter(
+                id__in=assigned_exam_ids,
+                status__in=["SCHEDULED", "ACTIVE", "COMPLETED"],
+            )
 
         serializer = ExamSerializer(exams, many=True, context={"request": request})
 
@@ -95,6 +169,13 @@ class ExamDetailView(APIView):
         elif exam.status not in ["SCHEDULED", "ACTIVE", "COMPLETED"]:
             return Response(
                 {"detail": "This exam is not available."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        elif not ExamAssignment.objects.filter(
+            exam=exam, student_id=get_user_id(request)
+        ).exists():
+            return Response(
+                {"detail": "This exam is not assigned to you."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -301,7 +382,18 @@ class PublishExamView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        if exam.status != "DRAFT":
+        if exam.status in [Exam.Status.SCHEDULED, Exam.Status.ACTIVE]:
+            try:
+                publish_exam_event(exam, "EXAM_PUBLISHED", "exam.published")
+            except Exception:
+                logger.exception("Could not republish EXAM_PUBLISHED for exam %s", exam.id)
+                return Response(
+                    {"detail": "Exam is published, but its notification event could not be sent."},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            return Response(ExamSerializer(exam, context={"request": request}).data)
+
+        if exam.status != Exam.Status.DRAFT:
             return Response(
                 {"detail": "Only draft exams can be published."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -313,6 +405,12 @@ class PublishExamView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if not exam.assignments.exists():
+            return Response(
+                {"detail": "Assign the exam to at least one student before publishing."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if exam.end_time <= timezone.now():
             return Response(
                 {"detail": "The exam end time must be in the future."},
@@ -320,10 +418,129 @@ class PublishExamView(APIView):
             )
 
         exam.status = "ACTIVE" if exam.start_time <= timezone.now() else "SCHEDULED"
-
         exam.save(update_fields=["status", "updated_at"])
 
+        try:
+            publish_exam_event(exam, "EXAM_PUBLISHED", "exam.published")
+        except Exception:
+            logger.exception("Could not publish EXAM_PUBLISHED for exam %s", exam.id)
+            return Response(
+                {
+                    "detail": "Exam was published, but its notification event could not be sent. Retry this endpoint to publish the event.",
+                    "exam": ExamSerializer(exam, context={"request": request}).data,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
         return Response(ExamSerializer(exam, context={"request": request}).data)
+
+
+class CancelExamView(APIView):
+    permission_classes = [IsInstructorOrAdmin]
+
+    def post(self, request, exam_id):
+        try:
+            exam = Exam.objects.get(id=exam_id)
+        except Exam.DoesNotExist:
+            return Response({"detail": "Exam not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not can_manage_exam(request, exam):
+            return Response({"detail": "You cannot cancel this exam."}, status=status.HTTP_403_FORBIDDEN)
+        if exam.status == Exam.Status.CANCELLED:
+            try:
+                publish_exam_event(exam, "EXAM_CANCELLED", "exam.cancelled")
+            except Exception:
+                logger.exception("Could not republish EXAM_CANCELLED for exam %s", exam.id)
+                return Response(
+                    {"detail": "Exam is cancelled, but its notification event could not be sent."},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            return Response(ExamSerializer(exam, context={"request": request}).data)
+        if exam.status not in [Exam.Status.SCHEDULED, Exam.Status.ACTIVE]:
+            return Response(
+                {"detail": "Only scheduled or active exams can be cancelled."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        exam.status = Exam.Status.CANCELLED
+        exam.save(update_fields=["status", "updated_at"])
+        try:
+            publish_exam_event(exam, "EXAM_CANCELLED", "exam.cancelled")
+        except Exception:
+            logger.exception("Could not publish EXAM_CANCELLED for exam %s", exam.id)
+            return Response(
+                {"detail": "Exam was cancelled, but its notification event could not be sent. Retry this endpoint to publish the event."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(ExamSerializer(exam, context={"request": request}).data)
+
+
+class ExamAssignmentsView(APIView):
+    permission_classes = [IsInstructorOrAdmin]
+
+    def get(self, request, exam_id):
+        try:
+            exam = Exam.objects.get(id=exam_id)
+        except Exam.DoesNotExist:
+            return Response({"detail": "Exam not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_exam(request, exam):
+            return Response({"detail": "You cannot view these assignments."}, status=status.HTTP_403_FORBIDDEN)
+        assignments = ExamAssignment.objects.filter(exam=exam)
+        return Response(ExamAssignmentSerializer(assignments, many=True).data)
+
+    def post(self, request, exam_id):
+        try:
+            exam = Exam.objects.get(id=exam_id)
+        except Exam.DoesNotExist:
+            return Response({"detail": "Exam not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_exam(request, exam):
+            return Response({"detail": "You cannot assign this exam."}, status=status.HTTP_403_FORBIDDEN)
+        if exam.status != Exam.Status.DRAFT:
+            return Response({"detail": "Assignments can only be changed while the exam is a draft."}, status=status.HTTP_400_BAD_REQUEST)
+
+        student_ids = request.data.get("student_ids")
+        if not isinstance(student_ids, list):
+            return Response({"student_ids": "Provide a list of student UUIDs."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            normalized_ids = [uuid.UUID(str(value)) for value in student_ids]
+        except (ValueError, TypeError, AttributeError):
+            return Response({"student_ids": "Every student ID must be a valid UUID."}, status=status.HTTP_400_BAD_REQUEST)
+        if len(set(normalized_ids)) != len(normalized_ids):
+            return Response({"student_ids": "Duplicate student IDs are not allowed."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validation_response = requests.post(
+                f"{settings.AUTH_SERVICE_URL}/api/auth/internal/students/validate/",
+                headers={"X-Internal-Service-Key": settings.INTERNAL_SERVICE_KEY},
+                json={"student_ids": [str(value) for value in normalized_ids]},
+                timeout=10,
+            )
+            validation_response.raise_for_status()
+            valid_ids = {
+                uuid.UUID(value)
+                for value in validation_response.json()["student_ids"]
+            }
+        except (requests.RequestException, KeyError, TypeError, ValueError):
+            logger.exception("Could not validate student IDs with Auth Service")
+            return Response(
+                {"detail": "Could not validate students with Auth Service."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        if valid_ids != set(normalized_ids):
+            return Response(
+                {"student_ids": "One or more IDs do not belong to active student accounts."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            current_ids = set(ExamAssignment.objects.filter(exam=exam).values_list("student_id", flat=True))
+            incoming_ids = set(normalized_ids)
+            ExamAssignment.objects.filter(exam=exam).exclude(student_id__in=incoming_ids).delete()
+            ExamAssignment.objects.bulk_create(
+                [ExamAssignment(exam=exam, student_id=value) for value in incoming_ids - current_ids]
+            )
+        assignments = ExamAssignment.objects.filter(exam=exam)
+        return Response(ExamAssignmentSerializer(assignments, many=True).data)
 
 
 class AvailableExamsView(APIView):
@@ -332,8 +549,12 @@ class AvailableExamsView(APIView):
 
     def get(self, request):
         now = timezone.now()
+        assigned_exam_ids = ExamAssignment.objects.filter(
+            student_id=get_user_id(request)
+        ).values_list("exam_id", flat=True)
 
         exams = Exam.objects.filter(
+            id__in=assigned_exam_ids,
             status__in=["SCHEDULED", "ACTIVE"], start_time__lte=now, end_time__gt=now
         )
 
@@ -347,7 +568,14 @@ class UpcomingExamsView(APIView):
     permission_classes = [IsStudent]
 
     def get(self, request):
-        exams = Exam.objects.filter(status="SCHEDULED", start_time__gt=timezone.now())
+        assigned_exam_ids = ExamAssignment.objects.filter(
+            student_id=get_user_id(request)
+        ).values_list("exam_id", flat=True)
+        exams = Exam.objects.filter(
+            id__in=assigned_exam_ids,
+            status="SCHEDULED",
+            start_time__gt=timezone.now(),
+        )
 
         serializer = ExamSerializer(exams, many=True, context={"request": request})
 
@@ -384,12 +612,27 @@ class InternalExamGradingView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        student_id = request.query_params.get("student_id")
+        if student_id:
+            try:
+                normalized_student_id = uuid.UUID(student_id)
+            except (ValueError, TypeError, AttributeError):
+                return Response({"detail": "Invalid student_id."}, status=status.HTTP_400_BAD_REQUEST)
+            if not ExamAssignment.objects.filter(exam=exam, student_id=normalized_student_id).exists():
+                return Response({"detail": "This exam is not assigned to this student."}, status=status.HTTP_403_FORBIDDEN)
+
         questions = ExamQuestion.objects.filter(exam=exam)
 
         return Response(
             {
                 "id": str(exam.id),
+                "instructor_id": str(exam.instructor_id),
                 "title": exam.title,
+                "status": exam.status,
+                "start_time": exam.start_time,
+                "end_time": exam.end_time,
+                "duration_minutes": exam.duration_minutes,
+                "max_attempts": exam.max_attempts,
                 "total_marks": exam.total_marks,
                 "pass_percentage": exam.pass_percentage,
                 "questions": [

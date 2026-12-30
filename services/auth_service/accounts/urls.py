@@ -2,7 +2,7 @@
 from rest_framework_simplejwt.views import TokenRefreshView
 from .serializers import CustomTokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
-from .views import RegisterView, MeView, UserListView
+from .views import RegisterView, MeView, UserListView, ValidateStudentIdsView
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
@@ -15,4 +15,5 @@ urlpatterns = [
     path("refresh/", TokenRefreshView.as_view(), name="refresh"),
     path("me/", MeView.as_view(), name="me"),
     path("users/", UserListView.as_view(), name="users"),
+    path("internal/students/validate/", ValidateStudentIdsView.as_view(), name="validate-student-ids"),
 ]

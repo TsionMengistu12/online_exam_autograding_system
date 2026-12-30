@@ -7,16 +7,16 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-attempt-secret")
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = [
-    "localhost",
-    "127.0.0.1",
-    "attempt-service",
-]
+ALLOWED_HOSTS = os.environ.get(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1,attempt-service"
+).split(",")
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "attempts",
 ]
 
@@ -27,7 +27,12 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-TEMPLATES = []
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates",
+    "DIRS": [],
+    "APP_DIRS": True,
+    "OPTIONS": {"context_processors": []},
+}]
 
 WSGI_APPLICATION = "config.wsgi.application"
 
@@ -62,4 +67,15 @@ GRADING_SERVICE_URL = os.environ.get(
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "SIGNING_KEY": SECRET_KEY,
+}
+
+REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "config.schema.ServiceAutoSchema"
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Attempt Service API",
+    "DESCRIPTION": "Exam attempt lifecycle, answer autosaving, and submission.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
 }

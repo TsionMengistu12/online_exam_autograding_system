@@ -15,6 +15,8 @@ class Result(models.Model):
 
     exam_id = models.UUIDField()
 
+    instructor_id = models.UUIDField(null=True, blank=True)
+
     student_id = models.UUIDField()
 
     total_marks = models.PositiveIntegerField()

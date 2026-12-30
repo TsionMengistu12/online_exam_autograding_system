@@ -14,6 +14,12 @@ RABBITMQ_PASSWORD = os.environ.get(
 )
 
 RABBITMQ_EXCHANGE = "exam.events"
+RABBITMQ_NOTIFICATION_QUEUE = os.environ.get(
+    "RABBITMQ_NOTIFICATION_QUEUE", "notification.events"
+)
+RABBITMQ_REPORTING_QUEUE = os.environ.get(
+    "RABBITMQ_REPORTING_QUEUE", "reporting.events"
+)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -21,16 +27,16 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-grading-secret")
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = [
-    "localhost",
-    "127.0.0.1",
-    "grading-service",
-]
+ALLOWED_HOSTS = os.environ.get(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1,grading-service"
+).split(",")
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "grading",
 ]
 
@@ -41,7 +47,12 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-TEMPLATES = []
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates",
+    "DIRS": [],
+    "APP_DIRS": True,
+    "OPTIONS": {"context_processors": []},
+}]
 
 WSGI_APPLICATION = "config.wsgi.application"
 
@@ -74,3 +85,14 @@ SIMPLE_JWT = {
 
 INTERNAL_SERVICE_KEY = os.environ.get("INTERNAL_SERVICE_KEY", "")
 EXAM_SERVICE_URL = os.environ.get("EXAM_SERVICE_URL", "http://exam-service:8003")
+
+REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "config.schema.ServiceAutoSchema"
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Grading Service API",
+    "DESCRIPTION": "Automatic grading and student result retrieval.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
+}

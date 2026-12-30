@@ -8,7 +8,9 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "development-only-secret-key")
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = os.environ.get(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1,notification-service"
+).split(",")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -18,6 +20,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "corsheaders",
     "notifications",
 ]
@@ -96,3 +100,14 @@ RABBITMQ_PASSWORD = os.environ.get("RABBITMQ_DEFAULT_PASS", "")
 
 RABBITMQ_EXCHANGE = "exam.events"
 RABBITMQ_QUEUE = "notification.events"
+
+REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "config.schema.ServiceAutoSchema"
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Notification Service API",
+    "DESCRIPTION": "In-app notifications and read status management.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
+}

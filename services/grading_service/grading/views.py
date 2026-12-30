@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from .events import publish_grade_notification
+from .events import publish_result_generated
 
 from .models import Result, QuestionGrade
 from .serializers import ResultSerializer
@@ -26,18 +26,21 @@ def is_internal_request(request):
     return bool(expected_key) and hmac.compare_digest(supplied_key, expected_key)
 
 
-def publish_notification_safely(result_id):
+def publish_result_event_safely(result_id):
     """
     Notification failures must never undo a successful grade.
     A later retry can publish the same deterministic event again.
     """
     try:
         result = Result.objects.get(id=result_id)
-        publish_grade_notification(result)
+        instructor_id = result.instructor_id
+        if not instructor_id:
+            instructor_id = get_private_exam(result.exam_id).get("instructor_id")
+        publish_result_generated(result, instructor_id=instructor_id)
 
     except Exception:
         logger.exception(
-            "Could not publish notification for result %s",
+            "Could not publish RESULT_GENERATED for result %s",
             result_id,
         )
 
@@ -120,14 +123,12 @@ class GradeAttemptView(APIView):
 
         if existing_result:
             # Retry publishing if an earlier RabbitMQ attempt failed.
-            publish_notification_safely(existing_result.id)
+            publish_result_event_safely(existing_result.id)
 
             return Response(
                 ResultSerializer(existing_result).data,
                 status=status.HTTP_200_OK,
             )
-
-        transaction.on_commit(lambda: publish_notification_safely(result.id))
 
         try:
             exam = get_private_exam(exam_id)
@@ -230,6 +231,7 @@ class GradeAttemptView(APIView):
                 attempt_id=attempt_id,
                 defaults={
                     "exam_id": exam_id,
+                    "instructor_id": exam["instructor_id"],
                     "student_id": student_id,
                     "total_marks": total_marks,
                     "marks_obtained": marks_obtained,
@@ -254,6 +256,7 @@ class GradeAttemptView(APIView):
                 )
 
         result = Result.objects.get(id=result.id)
+        publish_result_event_safely(result.id)
 
         return Response(
             ResultSerializer(result).data,

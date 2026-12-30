@@ -1,5 +1,6 @@
 ﻿from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
+from django.test import SimpleTestCase
 from rest_framework import status
 
 User = get_user_model()
@@ -41,3 +42,13 @@ class AuthAPITests(APITestCase):
 
         user = User.objects.get(email="attacker@example.com")
         self.assertEqual(user.role, User.Role.STUDENT)
+
+
+class ApiDocumentationTests(SimpleTestCase):
+    def test_openapi_schema_and_swagger_ui_load(self):
+        schema = self.client.get("/api/schema/", HTTP_ACCEPT="application/json")
+        docs = self.client.get("/api/docs/")
+        self.assertEqual(schema.status_code, 200)
+        self.assertTrue(schema.json()["openapi"].startswith("3."))
+        self.assertIn("/api/auth/login/", schema.json()["paths"])
+        self.assertEqual(docs.status_code, 200)

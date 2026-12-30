@@ -8,7 +8,9 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "development-only-key")
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = os.environ.get(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1,reporting-service"
+).split(",")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -18,6 +20,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "reports",
 ]
 
@@ -83,6 +87,14 @@ GRADING_SERVICE_URL = os.environ.get(
     "http://grading-service:8005",
 )
 
+RABBITMQ_HOST = os.environ.get("RABBITMQ_HOST", "rabbitmq")
+RABBITMQ_USER = os.environ.get("RABBITMQ_DEFAULT_USER", "exam_app")
+RABBITMQ_PASSWORD = os.environ.get("RABBITMQ_DEFAULT_PASS", "")
+RABBITMQ_EXCHANGE = os.environ.get("RABBITMQ_EXCHANGE", "exam.events")
+RABBITMQ_REPORTING_QUEUE = os.environ.get(
+    "RABBITMQ_REPORTING_QUEUE", "reporting.events"
+)
+
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Addis_Ababa"
 USE_I18N = True
@@ -90,3 +102,14 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "config.schema.ServiceAutoSchema"
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Reporting Service API",
+    "DESCRIPTION": "Exam dashboards, performance analytics, and report exports.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
+}

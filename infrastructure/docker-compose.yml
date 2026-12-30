@@ -27,6 +27,62 @@ services:
       timeout: 5s
       retries: 10
 
+  db-bootstrap:
+    image: postgres:17
+    restart: "no"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      AUTH_DB_USER: ${AUTH_DB_USER}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      QUESTION_DB_USER: ${QUESTION_DB_USER}
+      QUESTION_DB_PASSWORD: ${QUESTION_DB_PASSWORD}
+      EXAM_DB_USER: ${EXAM_DB_USER}
+      EXAM_DB_PASSWORD: ${EXAM_DB_PASSWORD}
+      ATTEMPT_DB_USER: ${ATTEMPT_DB_USER}
+      ATTEMPT_DB_PASSWORD: ${ATTEMPT_DB_PASSWORD}
+      GRADING_DB_USER: ${GRADING_DB_USER}
+      GRADING_DB_PASSWORD: ${GRADING_DB_PASSWORD}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
+      REPORTING_DB_USER: ${REPORTING_DB_USER}
+      REPORTING_DB_PASSWORD: ${REPORTING_DB_PASSWORD}
+    volumes:
+      - ./postgres/bootstrap.sql:/bootstrap/bootstrap.sql:ro
+      - ./postgres/reassign.sql:/bootstrap/reassign.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - >-
+        psql --host postgres --port 5432 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB"
+        -v auth_user="$$AUTH_DB_USER" -v auth_password="$$AUTH_DB_PASSWORD"
+        -v auth_db=auth_db
+        -v question_user="$$QUESTION_DB_USER" -v question_password="$$QUESTION_DB_PASSWORD"
+        -v question_db=question_db
+        -v exam_user="$$EXAM_DB_USER" -v exam_password="$$EXAM_DB_PASSWORD"
+        -v exam_db=exam_db
+        -v attempt_user="$$ATTEMPT_DB_USER" -v attempt_password="$$ATTEMPT_DB_PASSWORD"
+        -v attempt_db=attempt_db
+        -v grading_user="$$GRADING_DB_USER" -v grading_password="$$GRADING_DB_PASSWORD"
+        -v grading_db=grading_db
+        -v notification_user="$$NOTIFICATION_DB_USER" -v notification_password="$$NOTIFICATION_DB_PASSWORD"
+        -v notification_db=notification_db
+        -v reporting_user="$$REPORTING_DB_USER" -v reporting_password="$$REPORTING_DB_PASSWORD"
+        -v reporting_db=reporting_db
+        -f /bootstrap/bootstrap.sql;
+        reassign_database_objects() { psql --host postgres --port 5432 --username "$$POSTGRES_USER" --dbname "$$1" -v root_user="$$POSTGRES_USER" -v root_db="$$POSTGRES_DB" -v service_user="$$2" -f /bootstrap/reassign.sql; };
+        reassign_database_objects auth_db "$$AUTH_DB_USER" &&
+        reassign_database_objects question_db "$$QUESTION_DB_USER" &&
+        reassign_database_objects exam_db "$$EXAM_DB_USER" &&
+        reassign_database_objects attempt_db "$$ATTEMPT_DB_USER" &&
+        reassign_database_objects grading_db "$$GRADING_DB_USER" &&
+        reassign_database_objects notification_db "$$NOTIFICATION_DB_USER" &&
+        reassign_database_objects reporting_db "$$REPORTING_DB_USER"
+
 
   rabbitmq:
     image: rabbitmq:4-management
@@ -64,11 +120,12 @@ services:
     environment:
       DEBUG: "True"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
       ALLOWED_HOSTS: localhost,127.0.0.1,auth-service
 
       DB_NAME: auth_db
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: ${AUTH_DB_USER}
+      DB_PASSWORD: ${AUTH_DB_PASSWORD}
       DB_HOST: postgres
       DB_PORT: 5432
 
@@ -76,6 +133,8 @@ services:
       - "8001:8001"
 
     depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
 
@@ -96,8 +155,8 @@ services:
         DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
         ALLOWED_HOSTS: localhost,127.0.0.1,question-service
         DB_NAME: question_db
-        DB_USER: ${POSTGRES_USER}
-        DB_PASSWORD: ${POSTGRES_PASSWORD}
+        DB_USER: ${QUESTION_DB_USER}
+        DB_PASSWORD: ${QUESTION_DB_PASSWORD}
         DB_HOST: postgres
         DB_PORT: 5432
 
@@ -108,6 +167,8 @@ services:
         - ../services/question_service:/app
 
       depends_on:
+        db-bootstrap:
+          condition: service_completed_successfully
         postgres:
           condition: service_healthy
 
@@ -129,16 +190,28 @@ services:
       environment:
         DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
         INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+        AUTH_SERVICE_URL: http://auth-service:8001
+        RABBITMQ_HOST: rabbitmq
+        RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+        RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
         DB_NAME: exam_db
-        DB_USER: ${POSTGRES_USER}
-        DB_PASSWORD: ${POSTGRES_PASSWORD}
+        DB_USER: ${EXAM_DB_USER}
+        DB_PASSWORD: ${EXAM_DB_PASSWORD}
         DB_HOST: postgres
         DB_PORT: 5432
       volumes:
         - ../services/exam_service:/app
       depends_on:
-        - postgres
-        - question-service
+        db-bootstrap:
+          condition: service_completed_successfully
+        postgres:
+          condition: service_healthy
+        question-service:
+          condition: service_started
+        auth-service:
+          condition: service_started
+        rabbitmq:
+          condition: service_healthy
   attempt-service:
     build:
       context: ../services/attempt_service
@@ -155,15 +228,19 @@ services:
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
       GRADING_SERVICE_URL: http://grading-service:8005
       DB_NAME: attempt_db
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: ${ATTEMPT_DB_USER}
+      DB_PASSWORD: ${ATTEMPT_DB_PASSWORD}
       DB_HOST: postgres
       DB_PORT: 5432
     volumes:
       - ../services/attempt_service:/app
     depends_on:
-      - postgres
-      - exam-service
+      db-bootstrap:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      exam-service:
+        condition: service_started
 
   grading-service:
       build:
@@ -181,8 +258,8 @@ services:
         INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
         EXAM_SERVICE_URL: http://exam-service:8003
         DB_NAME: grading_db
-        DB_USER: ${POSTGRES_USER}
-        DB_PASSWORD: ${POSTGRES_PASSWORD}
+        DB_USER: ${GRADING_DB_USER}
+        DB_PASSWORD: ${GRADING_DB_PASSWORD}
         DB_HOST: postgres
         DB_PORT: 5432
         RABBITMQ_HOST: rabbitmq
@@ -191,6 +268,8 @@ services:
       volumes:
         - ../services/grading_service:/app
       depends_on:
+        db-bootstrap:
+          condition: service_completed_successfully
         postgres:
           condition: service_healthy
         exam-service:
@@ -209,8 +288,8 @@ services:
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
       DB_NAME: notification_db
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: ${NOTIFICATION_DB_USER}
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
       DB_HOST: postgres
       DB_PORT: 5432
       RABBITMQ_HOST: rabbitmq
@@ -219,6 +298,8 @@ services:
     volumes:
       - ../services/notification_service:/app
     depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       rabbitmq:
@@ -234,8 +315,8 @@ services:
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
       DB_NAME: notification_db
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: ${NOTIFICATION_DB_USER}
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
       DB_HOST: postgres
       DB_PORT: 5432
       RABBITMQ_HOST: rabbitmq
@@ -244,6 +325,8 @@ services:
     volumes:
       - ../services/notification_service:/app
     depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       rabbitmq:
@@ -267,17 +350,85 @@ services:
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
       GRADING_SERVICE_URL: http://grading-service:8005
       DB_NAME: reporting_db
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: ${REPORTING_DB_USER}
+      DB_PASSWORD: ${REPORTING_DB_PASSWORD}
       DB_HOST: postgres
       DB_PORT: 5432
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     volumes:
       - ../services/reporting_service:/app
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:8007/api/reports/health/').read()"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       grading-service:
         condition: service_started
+
+  reporting-worker:
+    build:
+      context: ../services/reporting_service
+      dockerfile: Dockerfile
+    container_name: online_exam_reporting_worker
+    restart: unless-stopped
+    command: python manage.py consume_events
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DB_NAME: reporting_db
+      DB_USER: ${REPORTING_DB_USER}
+      DB_PASSWORD: ${REPORTING_DB_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    volumes:
+      - ../services/reporting_service:/app
+    depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
+      reporting-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  api-gateway:
+    build:
+      context: ../api_gateway
+      dockerfile: Dockerfile
+    container_name: online_exam_api_gateway
+    restart: unless-stopped
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000
+    ports:
+      - "8000:8000"
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      ALLOWED_HOSTS: localhost,127.0.0.1,api-gateway
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+      AUTH_SERVICE_URL: http://auth-service:8001
+      QUESTION_SERVICE_URL: http://question-service:8002
+      EXAM_SERVICE_URL: http://exam-service:8003
+      ATTEMPT_SERVICE_URL: http://attempt-service:8004
+      GRADING_SERVICE_URL: http://grading-service:8005
+      NOTIFICATION_SERVICE_URL: http://notification-service:8006
+      REPORTING_SERVICE_URL: http://reporting-service:8007
+      PROXY_TIMEOUT_SECONDS: "30"
+
 volumes:
   postgres_data:
   rabbitmq_data:

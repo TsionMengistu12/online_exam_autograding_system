@@ -8,6 +8,8 @@ from .views import (
     AvailableExamsView,
     UpcomingExamsView,
     InternalExamGradingView,
+    ExamAssignmentsView,
+    CancelExamView,
 )
 
 urlpatterns = [
@@ -21,6 +23,12 @@ urlpatterns = [
         name="add-exam-questions",
     ),
     path("<uuid:exam_id>/publish/", PublishExamView.as_view(), name="publish-exam"),
+    path("<uuid:exam_id>/cancel/", CancelExamView.as_view(), name="cancel-exam"),
+    path(
+        "<uuid:exam_id>/assignments/",
+        ExamAssignmentsView.as_view(),
+        name="exam-assignments",
+    ),
     path(
         "internal/exams/<uuid:exam_id>/grading/",
         InternalExamGradingView.as_view(),
