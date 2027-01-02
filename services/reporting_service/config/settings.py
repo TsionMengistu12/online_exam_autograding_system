@@ -94,7 +94,7 @@ RABBITMQ_EXCHANGE = os.environ.get("RABBITMQ_EXCHANGE", "exam.events")
 RABBITMQ_REPORTING_QUEUE = os.environ.get(
     "RABBITMQ_REPORTING_QUEUE", "reporting.events"
 )
-
+RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Addis_Ababa"
 USE_I18N = True

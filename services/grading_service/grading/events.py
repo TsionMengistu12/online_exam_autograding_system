@@ -10,7 +10,9 @@ logger = logging.getLogger(__name__)
 
 def publish_result_generated(result, instructor_id=None):
     event = {
-        "event_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"RESULT_GENERATED:{result.attempt_id}")),
+        "event_id": str(
+            uuid.uuid5(uuid.NAMESPACE_URL, f"RESULT_GENERATED:{result.attempt_id}")
+        ),
         "event_type": "RESULT_GENERATED",
         "timestamp": result.graded_at.isoformat(),
         "data": {
@@ -35,19 +37,22 @@ def publish_result_generated(result, instructor_id=None):
         },
     }
 
-    credentials = pika.PlainCredentials(
-        settings.RABBITMQ_USER,
-        settings.RABBITMQ_PASSWORD,
-    )
+    if settings.RABBITMQ_URL:
+        parameters = pika.URLParameters(settings.RABBITMQ_URL)
+        parameters.heartbeat = 600
+        parameters.blocked_connection_timeout = 30
+    else:
+        credentials = pika.PlainCredentials(
+            settings.RABBITMQ_USER,
+            settings.RABBITMQ_PASSWORD,
+        )
 
-    parameters = pika.ConnectionParameters(
-        host=settings.RABBITMQ_HOST,
-        credentials=credentials,
-        heartbeat=600,
-        blocked_connection_timeout=30,
-    )
-
-    connection = None
+        parameters = pika.ConnectionParameters(
+            host=settings.RABBITMQ_HOST,
+            credentials=credentials,
+            heartbeat=600,
+            blocked_connection_timeout=30,
+        )
 
     try:
         connection = pika.BlockingConnection(parameters)

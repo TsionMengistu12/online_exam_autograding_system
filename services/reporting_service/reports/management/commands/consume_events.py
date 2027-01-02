@@ -18,16 +18,22 @@ class Command(BaseCommand):
         while True:
             connection = None
             try:
-                credentials = pika.PlainCredentials(
-                    settings.RABBITMQ_USER,
-                    settings.RABBITMQ_PASSWORD,
-                )
-                parameters = pika.ConnectionParameters(
-                    host=settings.RABBITMQ_HOST,
-                    credentials=credentials,
-                    heartbeat=600,
-                    blocked_connection_timeout=300,
-                )
+                if settings.RABBITMQ_URL:
+                    parameters = pika.URLParameters(settings.RABBITMQ_URL)
+                    parameters.heartbeat = 600
+                    parameters.blocked_connection_timeout = 300
+                else:
+                    credentials = pika.PlainCredentials(
+                        settings.RABBITMQ_USER,
+                        settings.RABBITMQ_PASSWORD,
+                    )
+
+                    parameters = pika.ConnectionParameters(
+                        host=settings.RABBITMQ_HOST,
+                        credentials=credentials,
+                        heartbeat=600,
+                        blocked_connection_timeout=300,
+                    )
                 connection = pika.BlockingConnection(parameters)
                 channel = connection.channel()
                 channel.exchange_declare(
@@ -63,14 +69,18 @@ class Command(BaseCommand):
                     queue=settings.RABBITMQ_REPORTING_QUEUE,
                     on_message_callback=process_message,
                 )
-                self.stdout.write(self.style.SUCCESS("Reporting event consumer is running."))
+                self.stdout.write(
+                    self.style.SUCCESS("Reporting event consumer is running.")
+                )
                 channel.start_consuming()
             except KeyboardInterrupt:
                 if connection and connection.is_open:
                     connection.close()
                 return
             except Exception:
-                logger.exception("Reporting consumer connection failed. Retrying shortly.")
+                logger.exception(
+                    "Reporting consumer connection failed. Retrying shortly."
+                )
                 if connection and connection.is_open:
                     connection.close()
                 time.sleep(5)

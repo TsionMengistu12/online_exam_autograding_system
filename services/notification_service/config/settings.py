@@ -100,6 +100,7 @@ RABBITMQ_PASSWORD = os.environ.get("RABBITMQ_DEFAULT_PASS", "")
 
 RABBITMQ_EXCHANGE = "exam.events"
 RABBITMQ_QUEUE = "notification.events"
+RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 
 REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "config.schema.ServiceAutoSchema"
 SPECTACULAR_SETTINGS = {

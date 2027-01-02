@@ -23,16 +23,21 @@ class Command(BaseCommand):
             connection = None
 
             try:
-                credentials = pika.PlainCredentials(
-                    settings.RABBITMQ_USER, settings.RABBITMQ_PASSWORD
-                )
+                if settings.RABBITMQ_URL:
+                    parameters = pika.URLParameters(settings.RABBITMQ_URL)
+                    parameters.heartbeat = 600
+                    parameters.blocked_connection_timeout = 300
+                else:
+                    credentials = pika.PlainCredentials(
+                        settings.RABBITMQ_USER, settings.RABBITMQ_PASSWORD
+                    )
 
-                parameters = pika.ConnectionParameters(
-                    host=settings.RABBITMQ_HOST,
-                    credentials=credentials,
-                    heartbeat=600,
-                    blocked_connection_timeout=300,
-                )
+                    parameters = pika.ConnectionParameters(
+                        host=settings.RABBITMQ_HOST,
+                        credentials=credentials,
+                        heartbeat=600,
+                        blocked_connection_timeout=300,
+                    )
 
                 connection = pika.BlockingConnection(parameters)
                 channel = connection.channel()
@@ -112,7 +117,7 @@ class Command(BaseCommand):
 
                         self.stdout.write(
                             self.style.SUCCESS(
-                                f"Notification created: {event['title']}"
+                                f"Notification event processed: {event_type}"
                             )
                         )
 

@@ -20,7 +20,7 @@ RABBITMQ_NOTIFICATION_QUEUE = os.environ.get(
 RABBITMQ_REPORTING_QUEUE = os.environ.get(
     "RABBITMQ_REPORTING_QUEUE", "reporting.events"
 )
-
+RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-grading-secret")
@@ -47,12 +47,14 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-TEMPLATES = [{
-    "BACKEND": "django.template.backends.django.DjangoTemplates",
-    "DIRS": [],
-    "APP_DIRS": True,
-    "OPTIONS": {"context_processors": []},
-}]
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": []},
+    }
+]
 
 WSGI_APPLICATION = "config.wsgi.application"
 

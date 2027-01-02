@@ -27,12 +27,14 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-TEMPLATES = [{
-    "BACKEND": "django.template.backends.django.DjangoTemplates",
-    "DIRS": [],
-    "APP_DIRS": True,
-    "OPTIONS": {"context_processors": []},
-}]
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": []},
+    }
+]
 
 WSGI_APPLICATION = "config.wsgi.application"
 
@@ -63,6 +65,8 @@ INTERNAL_SERVICE_KEY = os.environ.get("INTERNAL_SERVICE_KEY", "")
 GRADING_SERVICE_URL = os.environ.get(
     "GRADING_SERVICE_URL", "http://grading-service:8005"
 )
+
+EXAM_SERVICE_URL = os.environ.get("EXAM_SERVICE_URL", "http://exam-service:8003")
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
