@@ -1,22 +1,26 @@
+import "./common.css";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "primary" | "secondary" | "danger";
   children: ReactNode;
+  variant?: "primary" | "secondary" | "danger" | "outline";
+  loading?: boolean;
 }
 
 export default function Button({
-  variant = "primary",
   children,
-  className = "",
+  variant = "primary",
+  loading = false,
+  disabled,
   ...props
 }: ButtonProps) {
   return (
     <button
-      className={`app-button app-button-${variant} ${className}`}
       {...props}
+      disabled={disabled || loading}
+      className={`app-button ${variant} ${props.className || ""}`}
     >
-      {children}
+      {loading ? "Please wait..." : children}
     </button>
   );
 }

@@ -1,0 +1,13 @@
+import { useEffect, useState } from "react";
+import { reportingApi } from "../../services/api";
+import Card from "../../components/common/Card";
+import Button from "../../components/common/Button";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+
+type Report = { total_exams: number; total_attempts: number; average_score: number; pass_count: number; fail_count: number; pass_rate: number };
+export default function SystemReports() {
+  const [report, setReport] = useState<Report | null>(null); const [error, setError] = useState(""); const [start, setStart] = useState(""); const [end, setEnd] = useState("");
+  const load = () => reportingApi.get("/dashboard/", { params: { start_date: start || undefined, end_date: end || undefined } }).then(r => { setReport(r.data); setError(""); }).catch(e => setError(e.response?.data?.detail || "Unable to load report data."));
+  useEffect(() => { void load(); }, []);
+  return <div className="page-container"><div className="page-heading"><h1>System Reports</h1><p>Review overall platform usage and examination activity.</p></div><Card><h2 className="section-title">Report Filters</h2><div className="directory-filters"><label>Start Date<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>End Date<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/><select aria-label="Report type"><option>All Activity</option><option>Examination Activity</option></select></label><Button onClick={load}>Generate Report</Button></div></Card><section className="dashboard-section"><h2 className="section-title">Platform Statistics</h2><div className="stats-grid"><Card><h3>Examination Activity</h3><ResponsiveContainer width="100%" height={230}><BarChart data={[{name:"Attempts",value:report?.total_attempts||0},{name:"Passed",value:report?.pass_count||0},{name:"Failed",value:report?.fail_count||0}]}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="name"/><YAxis/><Tooltip/><Bar dataKey="value" fill="#15803d" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></Card><Card><h3>Generated Report Summary</h3><div className="stats-grid">{[["Total exams",report?.total_exams],["Total attempts",report?.total_attempts],["Average score",report?.average_score],["Pass rate",report ? `${report.pass_rate}%` : undefined]].map(([k,v])=><div key={String(k)}><span>{k}</span><strong>{v ?? "—"}</strong></div>)}</div></Card></div></section>{error&&<p className="form-error">{error}</p>}<p className="form-note">The reporting API currently provides examination analytics only. User registration charts and CSV export require additional platform-wide reporting endpoints.</p></div>;
+}

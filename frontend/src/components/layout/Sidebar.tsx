@@ -1,134 +1,131 @@
+import "./layout.css";
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard,
   Users,
-  UserRound,
   GraduationCap,
-  FileText,
+  BookOpen,
   ClipboardList,
-  BarChart3,
+  FileBarChart,
   Bell,
   Settings,
-  BookOpen,
-  PlusCircle,
+  Award,
   LogOut,
   X,
 } from "lucide-react";
+import { useState } from "react";
+import { LogoutDialog } from "../common/UiStates";
 
 interface SidebarProps {
-  role: "admin" | "instructor" | "student";
-  isOpen: boolean;
+  open: boolean;
   onClose: () => void;
+  role?: "admin" | "instructor" | "student";
 }
 
-const navigation = {
-  admin: [
-    { label: "Dashboard", path: "/admin", icon: LayoutDashboard },
-    { label: "User Management", path: "/admin/users", icon: Users },
-    { label: "Instructors", path: "/admin/instructors", icon: UserRound },
-    { label: "Students", path: "/admin/students", icon: GraduationCap },
-    { label: "Examinations", path: "/admin/examinations", icon: FileText },
-    { label: "System Reports", path: "/admin/reports", icon: BarChart3 },
-    { label: "Notifications", path: "/admin/notifications", icon: Bell },
-    { label: "Settings", path: "/admin/settings", icon: Settings },
-  ],
+const adminNavigation = [
+  { label: "Dashboard", path: "/admin", icon: LayoutDashboard },
+  { label: "User Management", path: "/admin/users", icon: Users },
+  { label: "Instructors", path: "/admin/instructors", icon: GraduationCap },
+  { label: "Students", path: "/admin/students", icon: Users },
+  { label: "Examinations", path: "/admin/exams", icon: BookOpen },
+  { label: "System Reports", path: "/admin/reports", icon: FileBarChart },
+];
 
-  instructor: [
-    { label: "Dashboard", path: "/instructor", icon: LayoutDashboard },
-    { label: "Question Bank", path: "/instructor/questions", icon: BookOpen },
-    {
-      label: "Create Examination",
-      path: "/instructor/create-exam",
-      icon: PlusCircle,
-    },
-    { label: "My Examinations", path: "/instructor/exams", icon: FileText },
-    {
-      label: "Student Results",
-      path: "/instructor/results",
-      icon: ClipboardList,
-    },
-    {
-      label: "Question Analysis",
-      path: "/instructor/analysis",
-      icon: BarChart3,
-    },
-    { label: "Reports", path: "/instructor/reports", icon: BarChart3 },
-    { label: "Notifications", path: "/instructor/notifications", icon: Bell },
-    { label: "Profile Settings", path: "/instructor/settings", icon: Settings },
-  ],
+const instructorNavigation = [
+  { label: "Dashboard", path: "/instructor", icon: LayoutDashboard },
+  { label: "Question Bank", path: "/instructor/questions", icon: BookOpen },
+  { label: "Create Examination", path: "/instructor/create-exam", icon: GraduationCap },
+  { label: "My Examinations", path: "/instructor/exams", icon: ClipboardList },
+  { label: "Student Results", path: "/instructor/results", icon: Users },
+  { label: "Question Analysis", path: "/instructor/analysis", icon: FileBarChart },
+  { label: "Reports", path: "/instructor/reports", icon: FileBarChart },
+];
 
-  student: [
-    { label: "Dashboard", path: "/student", icon: LayoutDashboard },
-    { label: "Available Exams", path: "/student/exams", icon: FileText },
-    { label: "Upcoming Exams", path: "/student/upcoming", icon: ClipboardList },
-    { label: "My Attempts", path: "/student/attempts", icon: BookOpen },
-    { label: "My Results", path: "/student/results", icon: BarChart3 },
-    { label: "Notifications", path: "/student/notifications", icon: Bell },
-    { label: "Profile Settings", path: "/student/settings", icon: Settings },
-  ],
-};
+const studentNavigation = [
+  { label: "Dashboard", path: "/student", icon: LayoutDashboard },
+  { label: "Available Exams", path: "/student/exams", icon: BookOpen },
+  { label: "Upcoming Exams", path: "/student/upcoming", icon: ClipboardList },
+  { label: "My Attempts", path: "/student/attempts", icon: FileBarChart },
+  { label: "My Results", path: "/student/results", icon: Award },
+];
 
-const roleLabels = {
-  admin: "Administrator",
-  instructor: "Instructor",
-  student: "Student",
-};
-
-export default function Sidebar({ role, isOpen, onClose }: SidebarProps) {
-  const links = navigation[role];
-
+export default function Sidebar({ open, onClose, role = "admin" }: SidebarProps) {
+  const [logoutOpen,setLogoutOpen]=useState(false);
+  const navigation = role === "instructor" ? instructorNavigation : role === "student" ? studentNavigation : adminNavigation;
   return (
     <>
-      {isOpen && <div className="sidebar-overlay" onClick={onClose} />}
+      {open && <div className="sidebar-overlay" onClick={onClose} />}
 
-      <aside className={`sidebar ${isOpen ? "sidebar-open" : ""}`}>
+      <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
         <div className="sidebar-brand">
-          <div className="brand-logo">E</div>
-
-          <div className="brand-text">
+          <div className="brand-icon">E</div>
+          <div>
             <h2>EXAMFLOW</h2>
-            <span>ONLINE EXAMINATION SYSTEM</span>
+            <span>{role.toUpperCase()} PANEL</span>
           </div>
-
-          <button
-            className="sidebar-close"
-            onClick={onClose}
-            aria-label="Close sidebar"
-          >
+          <button className="mobile-close" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
 
-        <div className="sidebar-role">{roleLabels[role]}</div>
+        <div className="sidebar-section">
+          <p className="sidebar-label">MAIN MENU</p>
 
-        <nav className="sidebar-nav">
-          {links.map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                end={item.path === `/${role}`}
-                onClick={onClose}
-                className={({ isActive }) =>
-                  `sidebar-link ${isActive ? "active" : ""}`
-                }
-              >
-                <Icon size={19} />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <button className="sidebar-link logout-link">
-            <LogOut size={19} />
-            <span>Logout</span>
-          </button>
+          {navigation.map(({ label, path, icon: Icon }) => (
+            <NavLink
+              key={path}
+              to={path}
+              end={path === "/admin" || path === "/student" || path === "/instructor"}
+              onClick={onClose}
+              className={({ isActive }) =>
+                `sidebar-link ${isActive ? "active" : ""}`
+              }
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
         </div>
+
+        <div className="sidebar-section">
+          <p className="sidebar-label">{role !== "admin" ? "ACCOUNT" : "SYSTEM"}</p>
+
+          <NavLink
+            to={`/${role}/notifications`}
+            onClick={onClose}
+            className="sidebar-link"
+          >
+            <Bell size={19} />
+            <span>Notifications</span>
+          </NavLink>
+
+          <NavLink
+            to={`/${role}/${role === "admin" ? "settings" : "profile"}`}
+            onClick={onClose}
+            className="sidebar-link"
+          >
+            <Settings size={19} />
+            <span>{role === "admin" ? "Settings" : "Profile Settings"}</span>
+          </NavLink>
+        </div>
+
+        <div className="sidebar-profile">
+          <div className="profile-avatar">A</div>
+          <div className="profile-info">
+            <strong>{role === "instructor" ? "Instructor" : role === "student" ? "Student" : "Administrator"}</strong>
+            <span>{role === "admin" ? "Admin account" : `${role} account`}</span>
+          </div>
+        </div>
+
+        <button
+          className="sidebar-logout"
+          onClick={() => setLogoutOpen(true)}
+        >
+          <LogOut size={18} />
+          Logout
+        </button>
       </aside>
+      <LogoutDialog open={logoutOpen} onCancel={()=>setLogoutOpen(false)}/>
     </>
   );
 }
