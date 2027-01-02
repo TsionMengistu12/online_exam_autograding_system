@@ -27,12 +27,14 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-TEMPLATES = [{
-    "BACKEND": "django.template.backends.django.DjangoTemplates",
-    "DIRS": [],
-    "APP_DIRS": True,
-    "OPTIONS": {"context_processors": []},
-}]
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": []},
+    }
+]
 
 WSGI_APPLICATION = "config.wsgi.application"
 
@@ -71,7 +73,11 @@ RABBITMQ_EXCHANGE = os.environ.get("RABBITMQ_EXCHANGE", "exam.events")
 RABBITMQ_NOTIFICATION_QUEUE = os.environ.get(
     "RABBITMQ_NOTIFICATION_QUEUE", "notification.events"
 )
+RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 AUTH_SERVICE_URL = os.environ.get("AUTH_SERVICE_URL", "http://auth-service:8001")
+QUESTION_SERVICE_URL = os.environ.get(
+    "QUESTION_SERVICE_URL", "http://question-service:8002"
+)
 
 REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "config.schema.ServiceAutoSchema"
 SPECTACULAR_SETTINGS = {
