@@ -10,7 +10,7 @@ export interface InstructorDashboardSummary {
 
 export async function getInstructorDashboardSummary() {
   const response = await reportingApi.get<InstructorDashboardSummary>(
-    "/api/reports/dashboard/"
+    "/dashboard/"
   );
 
   return response.data;

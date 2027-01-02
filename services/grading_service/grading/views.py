@@ -1,6 +1,9 @@
+import csv
 import hmac
 import requests
 import logging
+import uuid
+from django.http import HttpResponse
 
 from django.conf import settings
 from django.db import transaction
@@ -303,3 +306,41 @@ class ResultDetailView(APIView):
             )
 
         return Response(ResultSerializer(result).data)
+
+
+class InstructorExamResultsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_exam_for_request(self, request, exam_id):
+        role = request.auth.get("role") if request.auth else None
+        if role not in ["INSTRUCTOR", "ADMIN"]:
+            return None, Response({"detail": "Only instructors and administrators can access examination results."}, status=403)
+        try:
+            exam = get_private_exam(exam_id)
+        except requests.RequestException:
+            return None, Response({"detail": "Could not verify exam access."}, status=503)
+        if role == "INSTRUCTOR" and str(exam.get("instructor_id")) != str(request.user.id):
+            return None, Response({"detail": "You cannot access results for this examination."}, status=403)
+        return exam, None
+
+    def get(self, request, exam_id):
+        exam, error = self.get_exam_for_request(request, exam_id)
+        if error:
+            return error
+        results = Result.objects.filter(exam_id=exam_id).prefetch_related("question_grades")
+        return Response({"exam": {"id": str(exam_id), "title": exam.get("title", "")}, "results": ResultSerializer(results, many=True).data})
+
+
+class InstructorExamResultsExportView(InstructorExamResultsView):
+    def get(self, request, exam_id):
+        exam, error = self.get_exam_for_request(request, exam_id)
+        if error:
+            return error
+        results = Result.objects.filter(exam_id=exam_id).order_by("graded_at")
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="exam-{exam_id}-student-results.csv"'
+        writer = csv.writer(response)
+        writer.writerow(["exam_id", "exam_title", "student_id", "attempt_id", "total_marks", "marks_obtained", "percentage", "pass_percentage", "outcome", "graded_at"])
+        for result in results:
+            writer.writerow([result.exam_id, exam.get("title", ""), result.student_id, result.attempt_id, result.total_marks, result.marks_obtained, result.percentage, result.pass_percentage, result.outcome, result.graded_at.isoformat()])
+        return response

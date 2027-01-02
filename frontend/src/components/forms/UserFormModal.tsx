@@ -2,7 +2,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import Button from "../common/Button";
 import { ValidationSummary } from "../common/UiStates";
-import { registerStudent } from "../../services/users";
+import { createUser } from "../../services/users";
 import "./user-form.css";
 
 interface Props {
@@ -54,21 +54,15 @@ export default function UserFormModal({
       return;
     }
 
-    if (selectedRole !== "STUDENT") {
-      setError(
-        "The current backend registration endpoint only creates student accounts. An administrator-only user creation endpoint is needed for this role.",
-      );
-      return;
-    }
-
     try {
       setLoading(true);
 
-      await registerStudent({
+      await createUser({
         email: form.email,
         password: form.password,
         first_name: form.first_name,
         last_name: form.last_name,
+        role: selectedRole as "ADMIN" | "INSTRUCTOR" | "STUDENT",
       });
 
       onSuccess();

@@ -8,16 +8,15 @@ export interface PlatformUser {
   is_active?: boolean;
 }
 
-const AUTH_API =
-  import.meta.env.VITE_AUTH_API_URL ||
-  'http://localhost:8001/api/auth';
+const AUTH_ROOT = (import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8001').replace(/\/+$/, '');
+const AUTH_API = AUTH_ROOT.endsWith('/api/auth') ? AUTH_ROOT : `${AUTH_ROOT}/api/auth`;
 
 function getHeaders() {
-  const token = localStorage.getItem('access');
+  const token = localStorage.getItem('access_token') || localStorage.getItem('access');
 
   return {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
 
@@ -68,5 +67,29 @@ export async function registerStudent(payload: {
     body: JSON.stringify(payload),
   });
 
+  return handleResponse(response);
+}
+
+export async function createUser(payload: {
+  email: string;
+  first_name: string;
+  last_name: string;
+  password: string;
+  role: 'ADMIN' | 'INSTRUCTOR' | 'STUDENT';
+}) {
+  const response = await fetch(`${AUTH_API}/users/`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(response);
+}
+
+export async function setUserStatus(id: string, is_active: boolean) {
+  const response = await fetch(`${AUTH_API}/users/${id}/status/`, {
+    method: 'PATCH',
+    headers: getHeaders(),
+    body: JSON.stringify({ is_active }),
+  });
   return handleResponse(response);
 }

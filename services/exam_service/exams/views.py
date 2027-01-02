@@ -606,7 +606,11 @@ class InternalExamGradingView(APIView):
                 {"detail": "Exam not found."}, status=status.HTTP_404_NOT_FOUND
             )
 
-        if exam.status not in ["ACTIVE", "COMPLETED"]:
+        # The Exam Service keeps future exams in SCHEDULED and does not run a
+        # background status transition. The Attempt Service validates the
+        # scheduled start/end window before a student can start; the internal
+        # service-key check protects this snapshot endpoint.
+        if exam.status not in ["SCHEDULED", "ACTIVE", "COMPLETED"]:
             return Response(
                 {"detail": "This exam is not available for grading."},
                 status=status.HTTP_400_BAD_REQUEST,

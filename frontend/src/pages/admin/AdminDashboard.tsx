@@ -10,7 +10,7 @@ import Card from "../../components/common/Card";
 import "./admin.css";
 import { useEffect, useState } from "react";
 import { getUsers } from "../../services/users";
-import { examApi, reportingApi } from "../../services/api";
+import { authApi, examApi, reportingApi } from "../../services/api";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const statisticItems = [
@@ -44,7 +44,8 @@ const statisticItems = [
 export default function AdminDashboard() {
   const [stats, setStats] = useState<Record<string, number>>({});
   const [userCount, setUserCount] = useState<number | null>(null);
-  useEffect(() => { let alive = true; Promise.allSettled([getUsers(), examApi.get("/"), reportingApi.get("/dashboard/")]).then(([u, e, r]) => { if (!alive) return; const rows = u.status === "fulfilled" ? u.value : []; const exams = e.status === "fulfilled" ? (Array.isArray(e.value.data) ? e.value.data : e.value.data.results || []) : []; setUserCount(u.status === "fulfilled" ? rows.length : null); setStats({ instructors: rows.filter(x => x.role === "INSTRUCTOR").length, students: rows.filter(x => x.role === "STUDENT").length, exams: exams.length, active: exams.filter((x: { status?: string }) => ["PUBLISHED", "ACTIVE"].includes(x.status || "")).length, attempts: r.status === "fulfilled" ? Number(r.value.data.total_attempts || 0) : 0 }); }); return () => { alive = false; }; }, []);
+  const [registrationHistory,setRegistrationHistory]=useState<{month:string;total:number;students:number;instructors:number;admins:number}[]>([]);
+  useEffect(() => { let alive = true; Promise.allSettled([getUsers(), examApi.get("/"), reportingApi.get("/dashboard/"),authApi.get("/users/registration-history/")]).then(([u, e, r,h]) => { if (!alive) return; const rows = u.status === "fulfilled" ? u.value : []; const exams = e.status === "fulfilled" ? (Array.isArray(e.value.data) ? e.value.data : e.value.data.results || []) : []; setUserCount(u.status === "fulfilled" ? rows.length : null); setStats({ instructors: rows.filter(x => x.role === "INSTRUCTOR").length, students: rows.filter(x => x.role === "STUDENT").length, exams: exams.length, active: exams.filter((x: { status?: string }) => ["PUBLISHED", "ACTIVE"].includes(x.status || "")).length, attempts: r.status === "fulfilled" ? Number(r.value.data.total_attempts || 0) : 0 });if(h.status==="fulfilled")setRegistrationHistory(h.value.data.registration_history||[]); }); return () => { alive = false; }; }, []);
   return (
     <div className="page-container">
       <div className="page-heading">
@@ -89,8 +90,8 @@ export default function AdminDashboard() {
 
           <div className="empty-chart">
             <BarChart3 size={38} />
-            <p>User registration history is not exposed by the current API.</p>
-            <ResponsiveContainer width="100%" height={150}><LineChart data={[{period: "All time", attempts: stats.attempts ?? 0}]}><XAxis dataKey="period"/><YAxis hide/><Tooltip/><Line type="monotone" dataKey="attempts" stroke="#15803d" strokeWidth={3}/></LineChart></ResponsiveContainer>
+            <p>Monthly user registrations by role</p>
+            <ResponsiveContainer width="100%" height={180}><LineChart data={registrationHistory}><XAxis dataKey="month"/><YAxis allowDecimals={false}/><Tooltip/><Line type="monotone" dataKey="students" name="Students" stroke="#15803d"/><Line type="monotone" dataKey="instructors" name="Instructors" stroke="#86a98c"/><Line type="monotone" dataKey="admins" name="Admins" stroke="#d97706"/></LineChart></ResponsiveContainer>
           </div>
         </Card>
       </section>

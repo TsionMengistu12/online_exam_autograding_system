@@ -6,7 +6,7 @@ import Button from "../common/Button";
 import UserFormModal from "../forms/UserFormModal";
 import Modal from "../common/Modal";
 import { ErrorState, LoadingState, SuccessToast } from "../common/UiStates";
-import { getUsers, type PlatformUser } from "../../services/users";
+import { getUsers, setUserStatus, type PlatformUser } from "../../services/users";
 import "./user-directory.css";
 
 type Role = "ADMIN" | "INSTRUCTOR" | "STUDENT";
@@ -35,6 +35,7 @@ export default function UserDirectory({
   const [modalOpen, setModalOpen] = useState(false);
   const [deactivateUser, setDeactivateUser] = useState<PlatformUser | null>(null);
   const [deactivateError, setDeactivateError] = useState("");
+  const [deactivating,setDeactivating]=useState(false);
   const [success,setSuccess]=useState("");
 
   const pageSize = 10;
@@ -113,6 +114,7 @@ export default function UserDirectory({
   const formatRole = (value: string) =>
     value.charAt(0) + value.slice(1).toLowerCase();
   const created=()=>{setSuccess("User created successfully.");void loadUsers()};
+  const confirmStatusChange=async()=>{if(!deactivateUser)return;const nextStatus=!deactivateUser.is_active;setDeactivating(true);setDeactivateError("");try{await setUserStatus(deactivateUser.id,nextStatus);setDeactivateUser(null);setSuccess(nextStatus?"User reactivated successfully.":"User deactivated successfully.");await loadUsers()}catch(e){setDeactivateError(e instanceof Error?e.message:"Unable to update account status.")}finally{setDeactivating(false)}};
 
   return (
     <div className="page-container">
@@ -284,8 +286,8 @@ export default function UserDirectory({
         onSuccess={created}
       />
       {success&&<SuccessToast message={success} onClose={()=>setSuccess("")}/>}
-      <Modal title="Deactivate User" isOpen={Boolean(deactivateUser)} onClose={()=>setDeactivateUser(null)}>
-        {deactivateUser&&<div className="deactivate-dialog"><p>Are you sure you want to deactivate this account?</p><p><strong>User:</strong> {deactivateUser.first_name} {deactivateUser.last_name}</p><p><strong>Email:</strong> {deactivateUser.email}</p><p className="deactivate-warning">The user will no longer be able to access the platform.</p>{deactivateError&&<div className="form-error">{deactivateError}</div>}<div className="modal-footer"><Button variant="outline" onClick={()=>setDeactivateUser(null)}>Cancel</Button><Button variant="danger" onClick={()=>setDeactivateError("Account deactivation is not supported by the current authentication API. No account changes were made.")}>Deactivate Account</Button></div></div>}
+      <Modal title={deactivateUser?.is_active?"Deactivate User":"Reactivate User"} isOpen={Boolean(deactivateUser)} onClose={()=>setDeactivateUser(null)}>
+        {deactivateUser&&<div className="deactivate-dialog"><p>Are you sure you want to {deactivateUser.is_active?"deactivate":"reactivate"} this account?</p><p><strong>User:</strong> {deactivateUser.first_name} {deactivateUser.last_name}</p><p><strong>Email:</strong> {deactivateUser.email}</p>{deactivateUser.is_active&&<p className="deactivate-warning">The user will no longer be able to access the platform.</p>}{deactivateError&&<div className="form-error">{deactivateError}</div>}<div className="modal-footer"><Button variant="outline" onClick={()=>setDeactivateUser(null)}>Cancel</Button><Button variant={deactivateUser.is_active?"danger":"primary"} loading={deactivating} onClick={()=>void confirmStatusChange()}>{deactivateUser.is_active?"Deactivate Account":"Reactivate Account"}</Button></div></div>}
       </Modal>
     </div>
   );
